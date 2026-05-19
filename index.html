@@ -1,0 +1,637 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>ターゲットを狙え</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;700;900&display=swap');
+        body { 
+            font-family: 'Inter', sans-serif; 
+            touch-action: manipulation;
+            overflow: hidden;
+        }
+
+        .game-canvas {
+            background-color: #000; /* 宇宙の漆黒 */
+            overflow: hidden;
+            transition: transform 0.1s;
+        }
+
+        /* ---------------------------------
+           🌌 宇宙空間の背景スタイル 🌌
+           --------------------------------- */
+        #space-bg {
+            position: absolute;
+            inset: 0;
+            /* 奥深い宇宙のグラデーション */
+            background: radial-gradient(ellipse at bottom, #0f172a 0%, #000000 100%);
+            z-index: 0;
+            pointer-events: none;
+            overflow: hidden;
+        }
+
+        /* 瞬く星 */
+        .star {
+            position: absolute;
+            border-radius: 50%;
+            animation: twinkle infinite alternate;
+        }
+        @keyframes twinkle {
+            0% { opacity: 0.1; transform: scale(0.5); }
+            100% { opacity: 1; transform: scale(1.2); box-shadow: 0 0 5px currentColor; }
+        }
+
+        /* 流れ星 */
+        .shooting-star {
+            position: absolute;
+            width: 2px;
+            height: 80px;
+            background: linear-gradient(to bottom, rgba(255,255,255,0) 0%, #ffffff 100%);
+            border-radius: 50%;
+            transform: rotate(45deg);
+            opacity: 0;
+        }
+        @keyframes shoot {
+            0% { transform: translate(0, 0) rotate(45deg); opacity: 1; height: 80px; }
+            15% { transform: translate(1200px, 1200px) rotate(45deg); opacity: 0; height: 0px; }
+            100% { transform: translate(1200px, 1200px) rotate(45deg); opacity: 0; }
+        }
+
+        /* ---------------------------------
+           🌟 正解時の金色の星降る演出 🌟
+           --------------------------------- */
+        .success-star {
+            position: absolute;
+            color: #fbbf24; /* 金色 */
+            font-size: 30px;
+            text-shadow: 0 0 10px #f59e0b, 0 0 20px #fbbf24;
+            opacity: 0;
+            z-index: 100;
+            pointer-events: none;
+        }
+        @keyframes starRain {
+            0% { transform: translateY(0) rotate(0deg) scale(var(--scale)); opacity: 0; }
+            10% { opacity: 1; }
+            80% { opacity: 1; }
+            100% { transform: translate(var(--tx), var(--ty)) rotate(var(--rot)) scale(var(--scale)); opacity: 0; }
+        }
+
+        .word-span {
+            display: inline-block;
+            transition: transform 0.8s cubic-bezier(0.1, 0.9, 0.2, 1), opacity 0.8s ease-out;
+        }
+
+        /* ---------------------------------
+           UI・ゲームパーツ
+           --------------------------------- */
+        .judgment {
+            position: absolute;
+            top: 40%;
+            left: 50%;
+            transform: translate(-50%, -50%) scale(0);
+            font-size: 15rem;
+            font-weight: 900;
+            opacity: 0;
+            pointer-events: none;
+            z-index: 50;
+            text-shadow: 0 10px 20px rgba(0,0,0,0.5);
+        }
+        .judgment.show {
+            animation: popJudgment 0.8s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+        }
+        @keyframes popJudgment {
+            0% { transform: translate(-50%, -50%) scale(0); opacity: 0; }
+            20% { transform: translate(-50%, -50%) scale(1.2); opacity: 1; }
+            80% { transform: translate(-50%, -50%) scale(1); opacity: 1; }
+            100% { transform: translate(-50%, -50%) scale(1.5); opacity: 0; }
+        }
+
+        .softball { transition: transform 0.1s; }
+
+        .energy-ball {
+            background: radial-gradient(circle at 35% 35%, #ffffff 0%, #60a5fa 30%, #1e3a8a 100%);
+            box-shadow: inset -5px -5px 15px rgba(0,0,0,0.6), 0 0 20px rgba(96, 165, 250, 0.6);
+            border: 2px solid #93c5fd;
+        }
+        .energy-ball:hover {
+            box-shadow: inset -5px -5px 15px rgba(0,0,0,0.6), 0 0 35px rgba(147, 197, 253, 1);
+        }
+        
+        .highlight-correct {
+            animation: flashGreen 1s infinite alternate;
+            border: 4px solid #4ade80 !important;
+            box-shadow: 0 0 40px #22c55e !important;
+            z-index: 40;
+        }
+        @keyframes flashGreen {
+            from { filter: brightness(1); }
+            to { filter: brightness(1.5) drop-shadow(0 0 10px #4ade80); }
+        }
+
+        .trail {
+            position: absolute;
+            height: 12px;
+            background: linear-gradient(90deg, rgba(255,255,255,0) 0%, rgba(59, 130, 246, 0.8) 40%, rgba(147, 197, 253, 1) 100%);
+            box-shadow: 0 0 20px 8px rgba(59, 130, 246, 0.6);
+            transform-origin: left center;
+            transition: width 0.3s cubic-bezier(0.5, 0, 1, 1), opacity 0.2s ease-out;
+            pointer-events: none;
+            z-index: 90;
+            border-radius: 6px;
+        }
+
+        #time-text { text-shadow: 1px 1px 2px rgba(0,0,0,0.8); }
+    </style>
+</head>
+<body class="bg-gray-900 text-white h-screen w-screen flex items-center justify-center p-2 sm:p-4 selection:bg-transparent">
+
+    <div class="game-canvas w-full max-w-4xl h-full max-h-[850px] rounded-3xl shadow-[0_0_40px_rgba(0,0,0,0.8)] border-4 border-gray-800 flex flex-col relative">
+
+        <!-- 🌌 宇宙背景コンテナ 🌌 -->
+        <div id="space-bg"></div>
+
+        <div id="start-screen" class="absolute inset-0 bg-black/80 backdrop-blur-sm flex flex-col items-center justify-center z-50 p-6 rounded-3xl">
+            <h1 class="text-5xl sm:text-7xl font-black text-yellow-400 mb-8 text-center leading-tight drop-shadow-[0_4px_4px_rgba(0,0,0,0.8)]">ターゲットを<br>狙え！</h1>
+            <div class="bg-gray-800/90 text-white p-6 rounded-2xl border-2 border-gray-600 mb-8 max-w-lg w-full text-center sm:text-lg shadow-xl backdrop-blur-md">
+                <p class="mb-3">🎯 選択肢をタップして<span class="text-yellow-400 font-bold">正しい意味</span>を射抜け！</p>
+                <p class="mb-3">⏱️ 制限時間は <span class="text-red-400 font-bold">10秒</span> <br><span class="text-sm text-gray-300">（10問正解するごとに1秒短縮！）</span></p>
+                <p class="mb-3">❌ ライフ <span class="font-bold text-pink-400">❤️❤️❤️</span> がゼロでゲームオーバー</p>
+                <p class="text-2xl font-black text-pink-400 mt-5">🏁 75問正解で合格クリア！</p>
+            </div>
+            <button onclick="startGame()" class="bg-blue-500 hover:bg-blue-400 text-white font-extrabold py-4 px-12 rounded-full text-2xl shadow-[0_6px_0_#1e3a8a] active:shadow-none active:translate-y-[6px] transition-all">スタート</button>
+        </div>
+
+        <div id="result-screen" class="hidden absolute inset-0 bg-black/80 backdrop-blur-sm flex flex-col items-center justify-center z-50 p-6 rounded-3xl">
+            <h2 id="result-title" class="text-5xl sm:text-7xl font-black mb-6 text-center drop-shadow-lg"></h2>
+            <p class="text-3xl sm:text-4xl text-white mb-8 font-bold">最終偏差値: <span id="final-score" class="text-yellow-400 text-6xl ml-2">0</span></p>
+            <button onclick="startGame()" class="bg-blue-500 hover:bg-blue-400 text-white font-extrabold py-4 px-12 rounded-full text-2xl shadow-[0_6px_0_#1e3a8a] active:shadow-none active:translate-y-[6px] transition-all">もう一度挑む</button>
+        </div>
+
+        <div class="bg-gray-900/80 backdrop-blur-sm p-4 flex justify-between items-center z-20 border-b-4 border-gray-700 rounded-t-3xl">
+            <div class="text-2xl sm:text-3xl font-black text-yellow-400">偏差値: <span id="score">0</span></div>
+            <div class="text-2xl sm:text-3xl font-black tracking-widest" id="life">❤️❤️❤️</div>
+        </div>
+
+        <div class="w-full bg-gray-800 h-8 sm:h-10 z-20 border-b-2 border-gray-700 relative">
+            <div id="time-bar" class="bg-green-500 h-full w-full"></div>
+            <div id="time-text" class="absolute inset-0 flex items-center justify-center text-xl sm:text-2xl font-black text-white tracking-wider drop-shadow-md">10.0s</div>
+        </div>
+
+        <div id="message-area" class="absolute top-[30%] left-1/2 -translate-x-1/2 text-5xl font-black z-40 opacity-0 transition-opacity duration-300 pointer-events-none drop-shadow-[0_5px_5px_rgba(0,0,0,0.8)]"></div>
+
+        <div class="flex-grow relative flex flex-col items-center pt-12 sm:pt-20 z-10">
+            <h2 id="question-word" class="text-5xl sm:text-7xl md:text-8xl font-extrabold text-white drop-shadow-[0_8px_8px_rgba(0,0,0,0.6)] flex gap-1 justify-center flex-wrap px-4">
+            </h2>
+        </div>
+
+        <div id="judgment-mark" class="judgment">〇</div>
+
+        <div id="balls-container" class="grid grid-cols-4 gap-2 w-full max-w-4xl mx-auto pb-6 sm:pb-10 px-2 sm:px-6 z-20">
+        </div>
+
+    </div>
+
+    <script>
+        const wordData = [
+            ["Door", "ドア"],
+            ["Doorknob", "ドアノブ"],
+            ["Welcome mat", "玄関マット"],
+            ["Shoe cabinet", "下駄箱"],
+            ["Umbrella stand", "傘立て"],
+            ["Slippers", "スリッパ"],
+            ["Shoehorn", "靴べら"],
+            ["Sofa / Couch", "ソファ"],
+            ["Coffee table", "ローテーブル"],
+            ["Television / TV", "テレビ"],
+            ["Remote control", "リモコン"],
+            ["Rug", "ラグ / じゅうたん"],
+            ["Curtain / Blind", "カーテン / ブラインド"],
+            ["Air conditioner", "エアコン"],
+            ["Heater", "暖房器具"],
+            ["Bookshelf", "本棚"],
+            ["Floor lamp", "フロアランプ"],
+            ["Houseplant", "観葉植物"],
+            ["Refrigerator / Fridge", "冷蔵庫"],
+            ["Microwave (oven)", "電子レンジ"],
+            ["Stove", "コンロ"],
+            ["Oven", "オーブン"],
+            ["Sink", "流し台"],
+            ["Faucet", "蛇口"],
+            ["Dishwasher", "食洗機"],
+            ["Cupboard / Cabinet", "食器棚 / 戸棚"],
+            ["Cutting board", "まな板"],
+            ["Kitchen knife", "包丁"],
+            ["Frying pan", "フライパン"],
+            ["Pot", "鍋"],
+            ["Kettle", "やかん / 電気ケトル"],
+            ["Trash can / Garbage can", "ゴミ箱"],
+            ["Dining table", "ダイニングテーブル"],
+            ["Chair", "椅子"],
+            ["Plate", "丸皿"],
+            ["Bowl", "ボウル / 深皿"],
+            ["Glass", "グラス"],
+            ["Mug / Cup", "マグカップ / カップ"],
+            ["Chopsticks", "箸"],
+            ["Cutlery / Silverware", "カトラリー"],
+            ["Bed", "ベッド"],
+            ["Mattress", "マットレス"],
+            ["Pillow", "枕"],
+            ["Blanket", "毛布"],
+            ["Duvet / Comforter", "掛け布団"],
+            ["Wardrobe / Closet", "クローゼット / 洋服タンス"],
+            ["Hanger", "ハンガー"],
+            ["Alarm clock", "目覚まし時計"],
+            ["Nightstand", "ベッドサイドテーブル"],
+            ["Mirror", "鏡"],
+            ["Bathtub", "浴槽"],
+            ["Shower", "シャワー"],
+            ["Showerhead", "シャワーヘッド"],
+            ["Shampoo", "シャンプー"],
+            ["Conditioner", "コンディショナー"],
+            ["Body wash / Soap", "ボディソープ / 石鹸"],
+            ["Towel", "タオル"],
+            ["Bath mat", "バスマット"],
+            ["Washbasin / Sink", "洗面台"],
+            ["Toothbrush", "歯ブラシ"],
+            ["Toothpaste", "歯磨き粉"],
+            ["Hair dryer", "ヘアドライヤー"],
+            ["Washing machine", "洗濯機"],
+            ["Laundry detergent", "洗濯用洗剤"],
+            ["Toilet", "トイレ (便器)"],
+            ["Toilet paper", "トイレットペーパー"],
+            ["Toilet brush", "トイレブラシ"],
+            ["Plunger", "ラバーカップ"],
+            ["Desk", "机"],
+            ["Office chair", "オフィスチェア"],
+            ["Computer / PC", "パソコン"],
+            ["Laptop", "ノートパソコン"],
+            ["Monitor", "モニター"],
+            ["Keyboard", "キーボード"],
+            ["Mouse", "マウス"],
+            ["Printer", "プリンター"],
+            ["Desk lamp", "デスクライト"],
+            ["Stationery", "文房具"],
+            ["Window", "窓"],
+            ["Floor", "床"],
+            ["Ceiling", "天井"],
+            ["Wall", "壁"],
+            ["Roof", "屋根"],
+            ["Stairs", "階段"],
+            ["Light switch", "照明のスイッチ"],
+            ["Outlet / Socket", "コンセント"],
+            ["Vacuum cleaner", "掃除機"],
+            ["Iron", "アイロン"],
+            ["Ironing board", "アイロン台"]
+        ];
+
+        let correctCount = 0;
+        let lifeCount = 3;
+        let isAnswered = false;
+        let currentCorrectIndex = -1;
+        let timerAnimationId;
+        let startTime;
+        let currentTimeLimit;
+
+        // --- 音声読み上げ用関数群 ---
+        function formatForSpeech(text) {
+            // スラッシュがある場合はその前までを取得 (例: "Sofa / Couch" -> "Sofa ")
+            let spokenText = text.split('/')[0];
+            // 括弧がある場合はその前までを取得 (例: "Microwave (oven)" -> "Microwave ")
+            spokenText = spokenText.split('(')[0];
+            // 前後の空白を削除
+            return spokenText.trim();
+        }
+
+        function speakWord(text) {
+            if ('speechSynthesis' in window) {
+                window.speechSynthesis.cancel(); // 再生中の音声をキャンセル
+                const textToSpeak = formatForSpeech(text);
+                const msg = new SpeechSynthesisUtterance(textToSpeak);
+                msg.lang = 'en-US'; // 英語で発音
+                msg.rate = 1.0;
+                window.speechSynthesis.speak(msg);
+            }
+        }
+        // -----------------------------
+
+        // 🌌 宇宙背景（星・流れ星）の生成
+        function initSpaceBackground() {
+            const spaceBg = document.getElementById('space-bg');
+            // 瞬く星を150個生成
+            for (let i = 0; i < 150; i++) {
+                const star = document.createElement('div');
+                star.className = 'star';
+                star.style.left = Math.random() * 100 + '%';
+                star.style.top = Math.random() * 100 + '%';
+                const size = Math.random() * 2 + 1; // 1px 〜 3px
+                star.style.width = size + 'px';
+                star.style.height = size + 'px';
+                
+                // 色をわずかに変える（白、薄い青、薄い黄色）
+                const colors = ['#ffffff', '#bfdbfe', '#fef08a'];
+                star.style.color = colors[Math.floor(Math.random() * colors.length)];
+                star.style.backgroundColor = 'currentColor';
+                
+                star.style.animationDuration = (Math.random() * 3 + 2) + 's';
+                star.style.animationDelay = (Math.random() * 3) + 's';
+                spaceBg.appendChild(star);
+            }
+
+            // 流れ星を生成
+            for (let i = 0; i < 6; i++) {
+                const shooting = document.createElement('div');
+                shooting.className = 'shooting-star';
+                shooting.style.left = (Math.random() * 100) + '%';
+                shooting.style.top = (Math.random() * 50 - 50) + '%'; // 画面外上部からスタート
+                shooting.style.animation = `shoot ${Math.random() * 6 + 4}s infinite linear`;
+                shooting.style.animationDelay = (Math.random() * 10) + 's';
+                spaceBg.appendChild(shooting);
+            }
+        }
+        // スクリプト読み込み時に背景初期化
+        initSpaceBackground();
+
+        function updateStatus() {
+            document.getElementById('score').innerText = correctCount;
+            let hearts = '';
+            for (let i = 0; i < 3; i++) {
+                hearts += (i < lifeCount) ? '❤️' : '🖤';
+            }
+            document.getElementById('life').innerText = hearts;
+        }
+
+        function startGame() {
+            // モバイルブラウザ等の自動再生制限を解除するため、初回タップ時に空の音声を再生
+            if ('speechSynthesis' in window) {
+                const initMsg = new SpeechSynthesisUtterance('');
+                window.speechSynthesis.speak(initMsg);
+            }
+
+            document.getElementById('start-screen').classList.add('hidden');
+            document.getElementById('result-screen').classList.add('hidden');
+            correctCount = 0;
+            lifeCount = 3;
+            updateStatus();
+            nextQuestion();
+        }
+
+        function showResult(title, titleClass) {
+            cancelAnimationFrame(timerAnimationId);
+            const resultScreen = document.getElementById('result-screen');
+            const resultTitle = document.getElementById('result-title');
+            
+            resultScreen.classList.remove('hidden');
+            resultTitle.innerText = title;
+            resultTitle.className = `text-5xl sm:text-7xl font-black mb-6 text-center drop-shadow-lg ${titleClass}`;
+            document.getElementById('final-score').innerText = correctCount;
+        }
+
+        function showMessage(text, colorClass) {
+            const msg = document.getElementById('message-area');
+            msg.innerText = text;
+            msg.className = `absolute top-[30%] left-1/2 -translate-x-1/2 text-5xl font-black z-40 transition-opacity duration-300 pointer-events-none drop-shadow-[0_5px_5px_rgba(0,0,0,0.8)] ${colorClass}`;
+            msg.style.opacity = '1';
+            setTimeout(() => {
+                msg.style.opacity = '0';
+            }, 2000);
+        }
+
+        function showJudgmentMark(mark, colorClass) {
+            const el = document.getElementById('judgment-mark');
+            el.innerText = mark;
+            el.className = `judgment ${colorClass}`;
+            void el.offsetWidth;
+            el.classList.add('show');
+        }
+
+        function explodeWord() {
+            const spans = document.querySelectorAll('#question-word span');
+            const gameCanvas = document.querySelector('.game-canvas');
+
+            // 1. 文字はシンプルに崩れ落ちる・飛び散る（光らせない）
+            spans.forEach(span => {
+                const angle = Math.random() * Math.PI * 2;
+                const distance = Math.random() * 300 + 100; 
+                const tx = Math.cos(angle) * distance;
+                const ty = Math.sin(angle) * distance + 100; // 少し下方向に重力感を持たせる
+                const rot = Math.random() * 720 - 360; 
+
+                span.style.transform = `translate(${tx}px, ${ty}px) rotate(${rot}deg)`;
+                span.style.opacity = '0';
+            });
+
+            // 2. 正解の祝福として、金色の星（★）を大量に降らせる
+            for (let i = 0; i < 40; i++) {
+                const star = document.createElement('div');
+                star.className = 'success-star';
+                star.innerText = '★'; // 金色の星マーク
+                
+                // 画面上部から広範囲に発生させる
+                star.style.left = (Math.random() * 100) + '%';
+                star.style.top = (Math.random() * -20 - 10) + '%'; 
+                
+                // ランダムな動きの計算
+                const scale = Math.random() * 1.2 + 0.4; // 大きさのばらつき
+                const tx = (Math.random() * 400 - 200) + 'px'; // 左右への広がり
+                const ty = (Math.random() * 400 + 800) + 'px'; // 下への落下距離
+                const rot = (Math.random() * 1080 - 540) + 'deg'; // クルクル回転
+                
+                // CSSのカスタムプロパティ（変数）にセット
+                star.style.setProperty('--scale', scale);
+                star.style.setProperty('--tx', tx);
+                star.style.setProperty('--ty', ty);
+                star.style.setProperty('--rot', rot);
+                
+                const duration = Math.random() * 1.5 + 1.2; // 1.2秒〜2.7秒かけて落ちる
+                star.style.animation = `starRain ${duration}s linear forwards`;
+                star.style.animationDelay = (Math.random() * 0.3) + 's';
+                
+                gameCanvas.appendChild(star);
+
+                // アニメーション終了後に要素を削除
+                setTimeout(() => star.remove(), (duration + 0.5) * 1000);
+            }
+        }
+
+        function startTimer() {
+            startTime = Date.now();
+            cancelAnimationFrame(timerAnimationId);
+            
+            function update() {
+                if (isAnswered) return;
+                
+                let elapsed = Date.now() - startTime;
+                let remaining = Math.max(0, currentTimeLimit - elapsed);
+                let percentage = (remaining / currentTimeLimit) * 100;
+                
+                const timeBar = document.getElementById('time-bar');
+                timeBar.style.width = percentage + '%';
+                document.getElementById('time-text').innerText = (remaining / 1000).toFixed(1) + 's';
+                
+                if (percentage < 30) {
+                    timeBar.className = 'bg-red-500 h-full w-full';
+                } else if (percentage < 60) {
+                    timeBar.className = 'bg-yellow-500 h-full w-full';
+                } else {
+                    timeBar.className = 'bg-green-500 h-full w-full';
+                }
+                
+                if (remaining > 0) {
+                    timerAnimationId = requestAnimationFrame(update);
+                } else {
+                    handleTimeout();
+                }
+            }
+            update();
+        }
+
+        function nextQuestion() {
+            isAnswered = false;
+            
+            const judgmentEl = document.getElementById('judgment-mark');
+            judgmentEl.className = 'judgment';
+            judgmentEl.style.opacity = '0';
+
+            const correctData = wordData[Math.floor(Math.random() * wordData.length)];
+            const correctWord = correctData[0];
+            const correctMeaning = correctData[1];
+
+            let choices = [{ meaning: correctMeaning, isCorrect: true }];
+            while (choices.length < 4) {
+                const dummyData = wordData[Math.floor(Math.random() * wordData.length)];
+                if (dummyData[1] !== correctMeaning && !choices.find(c => c.meaning === dummyData[1])) {
+                    choices.push({ meaning: dummyData[1], isCorrect: false });
+                }
+            }
+
+            choices.sort(() => Math.random() - 0.5);
+            currentCorrectIndex = choices.findIndex(c => c.isCorrect);
+
+            // 単語を表示すると同時に発音させる
+            speakWord(correctWord);
+
+            const wordEl = document.getElementById('question-word');
+            wordEl.innerHTML = '';
+            for (let char of correctWord) {
+                const span = document.createElement('span');
+                span.className = 'word-span';
+                span.innerText = char === ' ' ? '\u00A0' : char;
+                wordEl.appendChild(span);
+            }
+
+            const container = document.getElementById('balls-container');
+            container.innerHTML = '';
+            
+            choices.forEach((choice, index) => {
+                const btn = document.createElement('div');
+                btn.className = 'softball energy-ball relative rounded-full flex items-center justify-center cursor-pointer active:scale-95 mx-auto w-full aspect-square transition-transform select-none';
+                
+                const textLen = choice.meaning.length;
+                const textSizeClass = textLen > 15 ? 'text-[9px] sm:text-xs' : (textLen > 8 ? 'text-[10px] sm:text-sm' : 'text-xs sm:text-base');
+
+                btn.innerHTML = `
+                    <div class="absolute inset-0 rounded-full border border-white/40 m-[2px] sm:m-1 pointer-events-none"></div>
+                    <span class="z-10 font-black text-white text-center px-1 sm:px-3 pointer-events-none drop-shadow-[0_2px_3px_rgba(0,0,0,0.9)] leading-tight ${textSizeClass}">${choice.meaning}</span>
+                `;
+                btn.onclick = () => handleAnswer(index, btn);
+                container.appendChild(btn);
+            });
+
+            currentTimeLimit = Math.max(2000, 10000 - Math.floor(correctCount / 10) * 1000);
+            startTimer();
+        }
+
+        function handleAnswer(selectedIndex, btnElement) {
+            if (isAnswered) return;
+            isAnswered = true;
+            cancelAnimationFrame(timerAnimationId);
+
+            const allBalls = document.querySelectorAll('.softball');
+            allBalls.forEach(b => b.onclick = null);
+
+            const wordRect = document.getElementById('question-word').getBoundingClientRect();
+            const ballRect = btnElement.getBoundingClientRect();
+            const tx = (wordRect.left + wordRect.width/2) - (ballRect.left + ballRect.width/2);
+            const ty = (wordRect.top + wordRect.height/2) - (ballRect.top + ballRect.height/2);
+
+            const distance = Math.hypot(tx, ty);
+            const angle = Math.atan2(ty, tx) * 180 / Math.PI;
+
+            const trail = document.createElement('div');
+            trail.className = 'trail';
+            trail.style.left = (ballRect.left + ballRect.width/2) + 'px';
+            trail.style.top = (ballRect.top + ballRect.height/2) + 'px';
+            trail.style.width = '0px';
+            trail.style.transform = `translateY(-50%) rotate(${angle}deg)`;
+            document.body.appendChild(trail);
+
+            void trail.offsetWidth;
+            trail.style.width = `${distance}px`;
+
+            btnElement.style.transition = 'transform 0.3s cubic-bezier(0.5, 0, 1, 1), opacity 0.3s';
+            btnElement.style.transform = `translate(${tx}px, ${ty}px) scale(0.3)`;
+            btnElement.style.opacity = '0';
+            btnElement.style.zIndex = '100';
+
+            setTimeout(() => {
+                trail.style.opacity = '0';
+                setTimeout(() => trail.remove(), 200);
+
+                if (selectedIndex === currentCorrectIndex) {
+                    showJudgmentMark('〇', 'text-blue-500');
+                    explodeWord(); // <--- ここで超絶ド派手演出が発動
+
+                    setTimeout(() => {
+                        correctCount++;
+                        updateStatus();
+                        if (correctCount >= 75) {
+                            showResult('🌸 合格おめでとう 🌸', 'text-pink-400');
+                        } else {
+                            nextQuestion();
+                        }
+                    }, 1200); // 演出が派手になったので少し余韻（1.2秒）を長めに
+                    
+                } else {
+                    showJudgmentMark('×', 'text-red-500');
+                    allBalls[currentCorrectIndex].classList.add('highlight-correct');
+                    
+                    setTimeout(() => {
+                        lifeCount--;
+                        updateStatus();
+                        if (lifeCount <= 0) {
+                            showResult('GAME OVER', 'text-red-600');
+                        } else {
+                            nextQuestion();
+                        }
+                    }, 2500);
+                }
+            }, 300);
+        }
+
+        function handleTimeout() {
+            if (isAnswered) return;
+            isAnswered = true;
+            cancelAnimationFrame(timerAnimationId);
+            
+            const allBalls = document.querySelectorAll('.softball');
+            allBalls.forEach(b => b.onclick = null);
+            
+            showJudgmentMark('×', 'text-red-500');
+            showMessage('TIME OUT!', 'text-red-500');
+            allBalls[currentCorrectIndex].classList.add('highlight-correct');
+
+            setTimeout(() => {
+                lifeCount--;
+                updateStatus();
+                if (lifeCount <= 0) {
+                    showResult('GAME OVER', 'text-red-600');
+                } else {
+                    nextQuestion();
+                }
+            }, 2500);
+        }
+    </script>
+</body>
+</html>
